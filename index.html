@@ -64,11 +64,17 @@
 
     <!-- Minimal Corporate Footer -->
     <footer class="site-footer" role="contentinfo">
-      <p>&copy; <span id="current-year"></span> AMS &mdash; Attendance Management System</p>
+      <p>&copy; <span id="current-year"></span> AMS &mdash; Attendance Management System &nbsp;|&nbsp; <button type="button" id="home-logout-btn" class="ams-logout-btn" style="padding: 4px 10px; font-size: 0.76rem;">Sign Out</button></p>
     </footer>
   </div>
 
+  <script src="auth.js"></script>
   <script src="companies.js"></script>
   <script src="script.js"></script>
+  <script>
+    document.getElementById("home-logout-btn")?.addEventListener("click", () => {
+      window.AMS_AUTH?.logout();
+    });
+  </script>
 </body>
 </html>

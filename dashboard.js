@@ -417,6 +417,11 @@
       if (btn) btn.addEventListener("click", goBackToHomepage);
     });
 
+    const logoutBtn = document.getElementById("sidebar-logout-btn");
+    if (logoutBtn) {
+      logoutBtn.addEventListener("click", () => window.AMS_AUTH?.logout());
+    }
+
     const drawer = setupMobileDrawer();
     setupSectionNavigation(drawer);
     setupForms();

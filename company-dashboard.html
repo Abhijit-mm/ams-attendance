@@ -106,12 +106,18 @@
       </nav>
 
       <!-- Back Button in Sidebar Footer -->
-      <div class="sidebar-footer">
+      <div class="sidebar-footer" style="display:flex; flex-direction:column; gap:8px;">
         <button type="button" class="back-btn back-btn-sidebar" id="sidebar-back-btn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m12 19-7-7 7-7" /><path d="M19 12H5" />
           </svg>
           <span>Back to Company Selection</span>
+        </button>
+        <button type="button" class="back-btn back-btn-sidebar" id="sidebar-logout-btn" style="background:rgba(220,38,38,0.22); border-color:rgba(252,165,165,0.35);">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" />
+          </svg>
+          <span>Sign Out</span>
         </button>
       </div>
     </aside>
@@ -317,47 +323,28 @@
           </ul>
         </section>
 
-        <!-- Settings Panel (Google Sheets / Apps Script Connection) -->
+        <!-- Settings Panel (Locked Read-Only Status) -->
         <section class="module-panel" id="panel-settings" data-panel="settings" hidden>
           <div class="panel-header">
-            <h3>Google Sheets &amp; Backend Settings</h3>
-            <span class="phase-tag">Phase 2 Ready</span>
+            <h3>System Connection Status</h3>
+            <span class="phase-tag">Locked</span>
           </div>
           <p class="panel-description">
-            Connect this frontend directly to your deployed Google Apps Script Web App (`gas/Code.gs`) linked to <strong>AMS Database</strong>. Leave in <strong>Local Demo Mode</strong> to test in your browser without deploying yet.
+            Backend connection settings are locked for security so visitors cannot modify the data source or Google Apps Script URL from the website.
           </p>
 
-          <form id="settings-form" class="settings-form">
-            <div class="form-group">
-              <label for="data-source-select">Data Source</label>
-              <select id="data-source-select">
-                <option value="local">Local Demo Mode (Browser Storage)</option>
-                <option value="sheets">Live Google Sheets (Apps Script Web App)</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label for="apps-script-url-input">Google Apps Script Web App URL</label>
-              <input type="url" id="apps-script-url-input" placeholder="https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec" />
-            </div>
-            <div class="form-actions-row">
-              <button type="submit" class="primary-btn" id="save-settings-btn">Save Settings</button>
-            </div>
-          </form>
-
           <div class="setup-box">
-            <h4>Quick Setup Steps for Live Google Sheets Sync</h4>
-            <ol>
-              <li>Open your <strong>AMS Database</strong> sheet in Google Drive (<code>Ams</code> folder).</li>
-              <li>Click <strong>Extensions &rarr; Apps Script</strong> and paste the contents of <code>gas/Code.gs</code>.</li>
-              <li>Click <strong>Deploy &rarr; New deployment &rarr; Web app</strong> (Execute as: <em>Me</em>, Access: <em>Anyone</em>).</li>
-              <li>Copy the Web App URL, paste it above, select <strong>Live Google Sheets</strong>, and click <strong>Save Settings</strong>.</li>
-            </ol>
+            <h4>Current Configuration</h4>
+            <p style="margin:6px 0;">Data Source: <strong id="settings-status-mode">Checking...</strong></p>
+            <p style="margin:6px 0;">Active Company: <strong data-bind="company-name">---</strong> (<span data-bind="company-id">---</span>)</p>
+            <p style="margin:6px 0 0; font-size:0.82rem; color:#475569;">To update the backend URL, edit <code>companies.js</code> in your GitHub repository.</p>
           </div>
         </section>
       </main>
     </div>
   </div>
 
+  <script src="auth.js"></script>
   <script src="companies.js"></script>
   <script src="api.js"></script>
   <script src="dashboard.js"></script>
