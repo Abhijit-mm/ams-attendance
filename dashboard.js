@@ -319,20 +319,38 @@
     const navButtons = document.querySelectorAll(".nav-item[data-section]");
     const panels = document.querySelectorAll(".module-panel[data-panel]");
     const titleEl = document.getElementById("topbar-section-title");
+    const SECTION_STORAGE_KEY = "ams_active_section_v1";
 
-    function activateSection(sectionKey) {
+    function activateSection(sectionKey, updateUrl = true) {
+      const validKey = SECTION_TITLES[sectionKey] ? sectionKey : "dashboard";
+
       navButtons.forEach((btn) => {
-        const isActive = btn.dataset.section === sectionKey;
+        const isActive = btn.dataset.section === validKey;
         btn.classList.toggle("is-active", isActive);
         if (isActive) btn.setAttribute("aria-current", "page");
         else btn.removeAttribute("aria-current");
       });
       panels.forEach((panel) => {
-        panel.hidden = panel.dataset.panel !== sectionKey;
+        panel.hidden = panel.dataset.panel !== validKey;
       });
-      if (titleEl && SECTION_TITLES[sectionKey]) {
-        titleEl.textContent = SECTION_TITLES[sectionKey];
+      if (titleEl && SECTION_TITLES[validKey]) {
+        titleEl.textContent = SECTION_TITLES[validKey];
       }
+
+      try {
+        sessionStorage.setItem(SECTION_STORAGE_KEY, validKey);
+      } catch {
+        // ignore storage errors
+      }
+      if (updateUrl && window.history && window.history.replaceState) {
+        const nextHash = validKey === "dashboard" ? "" : `#${validKey}`;
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}${window.location.search}${nextHash}`
+        );
+      }
+
       drawer.close();
     }
 
@@ -345,7 +363,26 @@
     const quickAttBtn = document.getElementById("quick-attendance-btn");
     if (quickAttBtn) quickAttBtn.addEventListener("click", () => activateSection("attendance"));
 
-    activateSection("dashboard");
+    window.addEventListener("hashchange", () => {
+      const hashKey = window.location.hash.replace("#", "").trim();
+      if (SECTION_TITLES[hashKey]) activateSection(hashKey, false);
+    });
+
+    // Restore tab from URL hash first, then sessionStorage, otherwise dashboard
+    const hashSection = window.location.hash.replace("#", "").trim();
+    let savedSection = "";
+    try {
+      savedSection = sessionStorage.getItem(SECTION_STORAGE_KEY) || "";
+    } catch {
+      savedSection = "";
+    }
+    const initialSection = SECTION_TITLES[hashSection]
+      ? hashSection
+      : SECTION_TITLES[savedSection]
+        ? savedSection
+        : "dashboard";
+
+    activateSection(initialSection, true);
     return activateSection;
   }
 
