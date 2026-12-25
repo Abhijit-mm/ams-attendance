@@ -4,7 +4,7 @@
  *
  * Setup:
  * 1. Open "AMS Database" in Google Sheets:
- *    https://docs.google.com/spreadsheets/d/1a3oQ6nHE4XqvkrITFk3roWbcCec7xIQNkvrWH4Vb3U8/edit
+ *    https://docs.google.com/spreadsheets/d/1Lo6lIo4C4bj1bbG42GInqQnwQvQssr7j2iD9Ohm1whk/edit
  * 2. Click Extensions -> Apps Script.
  * 3. Paste this entire file into Code.gs and Save.
  * 4. Click Deploy -> New deployment -> Select type: Web app.
@@ -14,8 +14,8 @@
  *    (or set AMS_CONFIG.appsScriptUrl inside companies.js).
  */
 
-const SPREADSHEET_ID = "1a3oQ6nHE4XqvkrITFk3roWbcCec7xIQNkvrWH4Vb3U8";
-const DRIVE_FOLDER_ID = "1L7WypADbj9i5lOMyXVz6_MJEJotNQO0B";
+const SPREADSHEET_ID = "1Lo6lIo4C4bj1bbG42GInqQnwQvQssr7j2iD9Ohm1whk";
+const DRIVE_FOLDER_ID = "1LjBRbZtcx-L1Sv77LyxlgeqGcU0Txsq5";
 
 const SHEETS = {
   COMPANIES: "Companies",
