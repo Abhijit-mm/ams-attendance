@@ -206,10 +206,11 @@
     if (!container || !dateInput) return;
 
     const selectedDate = dateInput.value || window.AMS_API.todayIso();
-    const workers = (await window.AMS_API.getWorkers(activeCompany.id)).filter(
-      (w) => w.status !== "Inactive"
-    );
-    const records = await window.AMS_API.getAttendance(activeCompany.id, selectedDate);
+    const [allWorkers, records] = await Promise.all([
+      window.AMS_API.getWorkers(activeCompany.id),
+      window.AMS_API.getAttendance(activeCompany.id, selectedDate),
+    ]);
+    const workers = allWorkers.filter((w) => w.status !== "Inactive");
     const recMap = new Map(records.map((r) => [r.workerId, r]));
 
     if (workers.length === 0) {
@@ -468,9 +469,23 @@
     if (selected) {
       activeCompany = selected;
       populateCompanyInfo(selected);
-      await renderWorkersTable();
-      await renderAttendanceList();
-      await refreshDashboardKPIs();
+      await Promise.all([
+        renderWorkersTable(),
+        renderAttendanceList(),
+        refreshDashboardKPIs(),
+      ]);
+
+      window.addEventListener("ams:data-updated", (e) => {
+        const detail = e.detail || {};
+        if (detail.type === "workers") {
+          renderWorkersTable();
+          renderAttendanceList();
+          refreshDashboardKPIs();
+        } else if (detail.type === "attendance") {
+          renderAttendanceList();
+          refreshDashboardKPIs();
+        }
+      });
     } else {
       showMissingCompanyState();
     }
