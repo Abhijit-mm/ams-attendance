@@ -72,11 +72,65 @@
     return res.json();
   }
 
+  const inFlight = new Map();
+
+  function cacheGet(key) {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && Array.isArray(parsed.data) ? parsed.data : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function cacheSet(key, data) {
+    const prev = localStorage.getItem(key);
+    const payload = JSON.stringify({ ts: Date.now(), data });
+    try {
+      localStorage.setItem(key, payload);
+    } catch {
+      // ignore quota errors
+    }
+    return prev !== payload;
+  }
+
+  function dedupedFetch(key, fetcher) {
+    if (inFlight.has(key)) return inFlight.get(key);
+    const p = fetcher().finally(() => inFlight.delete(key));
+    inFlight.set(key, p);
+    return p;
+  }
+
+  async function refreshWorkersFromSheets(companyId, cacheKey) {
+    return dedupedFetch(`workers:${companyId}`, async () => {
+      const data = await apiGet({ action: "getWorkers", companyId });
+      if (data.ok && Array.isArray(data.workers)) {
+        const changed = cacheSet(cacheKey, data.workers);
+        if (changed) {
+          window.dispatchEvent(
+            new CustomEvent("ams:data-updated", { detail: { type: "workers", companyId } })
+          );
+        }
+        return data.workers;
+      }
+      throw new Error("Invalid workers response");
+    });
+  }
+
   async function getWorkers(companyId) {
     if (isSheetsActive()) {
+      const cacheKey = `ams_cache_workers_v1_${companyId}`;
+      const cached = cacheGet(cacheKey);
+      if (cached) {
+        refreshWorkersFromSheets(companyId, cacheKey).catch((err) => {
+          console.warn("[AMS API] Background getWorkers failed:", err);
+        });
+        return cached;
+      }
       try {
-        const data = await apiGet({ action: "getWorkers", companyId });
-        if (data.ok && Array.isArray(data.workers)) return data.workers;
+        return await refreshWorkersFromSheets(companyId, cacheKey);
       } catch (err) {
         console.warn("[AMS API] Sheets getWorkers failed, falling back to local:", err);
       }
@@ -97,6 +151,11 @@
     if (isSheetsActive()) {
       const data = await apiPost({ action: "addWorker", worker: clean });
       if (!data.ok) throw new Error(data.error || "Failed to save worker");
+      const cacheKey = `ams_cache_workers_v1_${clean.companyId}`;
+      const cached = cacheGet(cacheKey);
+      if (cached) {
+        cacheSet(cacheKey, [...cached, data.worker]);
+      }
       return data.worker;
     }
 
@@ -117,12 +176,37 @@
     return target;
   }
 
+  async function refreshAttendanceFromSheets(companyId, targetDate, cacheKey) {
+    return dedupedFetch(`attendance:${companyId}:${targetDate}`, async () => {
+      const data = await apiGet({ action: "getAttendance", companyId, date: targetDate });
+      if (data.ok && Array.isArray(data.records)) {
+        const changed = cacheSet(cacheKey, data.records);
+        if (changed) {
+          window.dispatchEvent(
+            new CustomEvent("ams:data-updated", {
+              detail: { type: "attendance", companyId, date: targetDate },
+            })
+          );
+        }
+        return data.records;
+      }
+      throw new Error("Invalid attendance response");
+    });
+  }
+
   async function getAttendance(companyId, date) {
     const targetDate = date || todayIso();
     if (isSheetsActive()) {
+      const cacheKey = `ams_cache_attendance_v1_${companyId}_${targetDate}`;
+      const cached = cacheGet(cacheKey);
+      if (cached) {
+        refreshAttendanceFromSheets(companyId, targetDate, cacheKey).catch((err) => {
+          console.warn("[AMS API] Background getAttendance failed:", err);
+        });
+        return cached;
+      }
       try {
-        const data = await apiGet({ action: "getAttendance", companyId, date: targetDate });
-        if (data.ok && Array.isArray(data.records)) return data.records;
+        return await refreshAttendanceFromSheets(companyId, targetDate, cacheKey);
       } catch (err) {
         console.warn("[AMS API] Sheets getAttendance failed, falling back to local:", err);
       }
@@ -149,6 +233,17 @@
     if (isSheetsActive()) {
       const data = await apiPost({ action: "markAttendance", record: clean });
       if (!data.ok) throw new Error(data.error || "Failed to save attendance");
+      const cacheKey = `ams_cache_attendance_v1_${clean.companyId}_${clean.date}`;
+      const cached = cacheGet(cacheKey);
+      if (cached) {
+        const idx = cached.findIndex((r) => r.workerId === clean.workerId);
+        if (idx >= 0) {
+          cached[idx] = { ...cached[idx], ...data.record };
+        } else {
+          cached.push(data.record);
+        }
+        cacheSet(cacheKey, cached);
+      }
       return data.record;
     }
 
@@ -186,8 +281,10 @@
   }
 
   async function getSummary(companyId, date) {
-    const workers = await getWorkers(companyId);
-    const records = await getAttendance(companyId, date || todayIso());
+    const [workers, records] = await Promise.all([
+      getWorkers(companyId),
+      getAttendance(companyId, date || todayIso()),
+    ]);
     return {
       totalWorkers: workers.length,
       activeWorkers: workers.filter((w) => w.status !== "Inactive").length,
