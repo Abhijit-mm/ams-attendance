@@ -10,7 +10,7 @@
 const AMS_CONFIG = {
   appName: "AMS",
   appFullName: "Attendance Management System",
-   dataSource: "sheets", // "local" | "sheets"
+  dataSource: "sheets", // "local" | "sheets"
   appsScriptUrl: "https://script.google.com/macros/s/AKfycbwFJfGI8F1VUfACavyOavCKcLZ1HnRsRxxDyDzy38nzocRAXKVx9u4CmPmnwMI5yHHu/exec",
   storageKey: "ams_selected_company",
 };
@@ -70,6 +70,42 @@ const DEFAULT_COMPANIES = [
  *
  * @returns {Promise<Array<{id: string, name: string, location?: string, dailyWageRate?: number|null, status?: string}>>}
  */
+const COMPANIES_CACHE_KEY = "ams_cache_companies_v1";
+let companiesInFlight = null;
+
+async function fetchCompaniesFromSheets(effectiveUrl) {
+  if (companiesInFlight) return companiesInFlight;
+  companiesInFlight = (async () => {
+    try {
+      const response = await fetch(`${effectiveUrl}?action=getCompanies`, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) {
+        throw new Error(`Failed to fetch companies (${response.status})`);
+      }
+      const payload = await response.json();
+      if (Array.isArray(payload.companies) && payload.companies.length > 0) {
+        try {
+          const prev = localStorage.getItem(COMPANIES_CACHE_KEY);
+          const next = JSON.stringify(payload.companies);
+          localStorage.setItem(COMPANIES_CACHE_KEY, next);
+          if (prev !== next) {
+            window.dispatchEvent(new CustomEvent("ams:data-updated", { detail: { type: "companies" } }));
+          }
+        } catch {
+          // ignore storage errors
+        }
+        return payload.companies;
+      }
+      throw new Error("Unexpected response format from Google Sheets API");
+    } finally {
+      companiesInFlight = null;
+    }
+  })();
+  return companiesInFlight;
+}
+
 async function loadCompanies() {
   let effectiveSource = AMS_CONFIG.dataSource;
   let effectiveUrl = AMS_CONFIG.appsScriptUrl;
@@ -82,21 +118,24 @@ async function loadCompanies() {
   }
 
   if (effectiveSource === "sheets" && effectiveUrl) {
+    let cached = null;
     try {
-      const response = await fetch(`${effectiveUrl}?action=getCompanies`, {
-        method: "GET",
-        headers: { Accept: "application/json" },
+      const raw = localStorage.getItem(COMPANIES_CACHE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed) && parsed.length > 0) cached = parsed;
+    } catch {
+      // ignore cache parse errors
+    }
+
+    if (cached) {
+      fetchCompaniesFromSheets(effectiveUrl).catch((err) => {
+        console.warn("[AMS] Background company refresh failed:", err.message);
       });
+      return cached;
+    }
 
-      if (!response.ok) {
-        throw new Error(`Failed to fetch companies (${response.status})`);
-      }
-
-      const payload = await response.json();
-      if (Array.isArray(payload.companies) && payload.companies.length > 0) {
-        return payload.companies;
-      }
-      throw new Error("Unexpected response format from Google Sheets API");
+    try {
+      return await fetchCompaniesFromSheets(effectiveUrl);
     } catch (error) {
       console.warn("[AMS] Falling back to local company data:", error.message);
     }
