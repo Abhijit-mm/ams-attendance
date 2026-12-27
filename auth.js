@@ -1,26 +1,16 @@
 /**
  * AMS – Attendance Management System
- * Admin Login Gate (Phase 2 UI Protection)
+ * Admin Login Gate (Server-Side Google Sheets Users Verification)
  *
- * NOTE: Because GitHub Pages serves static HTML/JS, this client-side gate
- * prevents casual public access. For strict database-level security,
- * enforce authentication inside Google Apps Script (Users tab) as well.
- *
- * Default credentials (change these anytime in auth.js):
- *   Username: admin
- *   Password: admin123
+ * Credentials are verified against the "Users" tab in Google Sheets
+ * via Google Apps Script so no username or password is stored in frontend JS.
  */
 
 (function () {
   "use strict";
 
   const AUTH_STORAGE_KEY = "ams_auth_session_v1";
-  const DEFAULT_USERNAME = "admin";
-  // SHA-256 hash of "admin123"
-  const DEFAULT_PASSWORD_HASH =
-    "240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9";
-  // Fallback plain comparison if crypto.subtle is unavailable (e.g. non-HTTPS local file)
-  const FALLBACK_PASS = "admin123";
+  const SETTINGS_KEY = "ams_runtime_settings_v1";
 
   function getSession() {
     try {
@@ -31,10 +21,12 @@
     }
   }
 
-  function saveSession(username) {
+  function saveSession(user, token) {
     const payload = {
-      username,
-      role: "Admin",
+      username: user.username || "",
+      name: user.name || user.username || "Admin",
+      role: user.role || "Admin",
+      token: token || "",
       loggedInAt: new Date().toISOString(),
     };
     sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(payload));
@@ -46,26 +38,38 @@
     window.location.href = "index.html";
   }
 
-  async function sha256Hex(text) {
-    if (!window.crypto || !window.crypto.subtle) {
-      return null;
+  function getAppsScriptUrl() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
+      if (saved.appsScriptUrl) return String(saved.appsScriptUrl).trim();
+    } catch {
+      // ignore storage errors
     }
-    const enc = new TextEncoder().encode(text);
-    const buf = await window.crypto.subtle.digest("SHA-256", enc);
-    return Array.from(new Uint8Array(buf))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
+    return String(window.AMS?.config?.appsScriptUrl || "").trim();
   }
 
   async function verifyCredentials(username, password) {
-    if (String(username || "").trim().toLowerCase() !== DEFAULT_USERNAME) {
-      return false;
+    const url = getAppsScriptUrl();
+    if (!url) {
+      throw new Error("Google Apps Script URL is not configured.");
     }
-    const hashed = await sha256Hex(String(password || ""));
-    if (hashed) {
-      return hashed === DEFAULT_PASSWORD_HASH || password === FALLBACK_PASS;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "login",
+        username: String(username || "").trim(),
+        password: String(password || ""),
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
     }
-    return password === FALLBACK_PASS;
+    const data = await res.json();
+    if (!data.ok) {
+      return { ok: false, error: data.error || "Invalid username or password." };
+    }
+    return { ok: true, user: data.user || { username }, token: data.token || "" };
   }
 
   function injectStyles() {
@@ -251,18 +255,31 @@
     const userInput = overlay.querySelector("#ams-username-input");
     const passInput = overlay.querySelector("#ams-password-input");
 
+    const submitBtn = overlay.querySelector("#ams-login-submit");
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       errEl.hidden = true;
-      const ok = await verifyCredentials(userInput.value, passInput.value);
-      if (ok) {
-        saveSession(userInput.value.trim());
-        document.body.classList.remove("ams-locked");
-        overlay.remove();
-      } else {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Signing in...";
+      try {
+        const result = await verifyCredentials(userInput.value, passInput.value);
+        if (result.ok) {
+          saveSession(result.user, result.token);
+          document.body.classList.remove("ams-locked");
+          overlay.remove();
+        } else {
+          errEl.textContent = result.error || "Invalid username or password.";
+          errEl.hidden = false;
+          passInput.value = "";
+          passInput.focus();
+        }
+      } catch (err) {
+        errEl.textContent = "Unable to verify login. Please try again.";
         errEl.hidden = false;
-        passInput.value = "";
-        passInput.focus();
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Sign In";
       }
     });
   }
