@@ -11,7 +11,7 @@ const AMS_CONFIG = {
   appName: "AMS",
   appFullName: "Attendance Management System",
   dataSource: "sheets", // "local" | "sheets"
-  appsScriptUrl: "https://script.google.com/macros/s/AKfycbwFJfGI8F1VUfACavyOavCKcLZ1HnRsRxxDyDzy38nzocRAXKVx9u4CmPmnwMI5yHHu/exec",
+    appsScriptUrl: "https://script.google.com/macros/s/AKfycbxQ_zggSmWYkS-kz9Qdb0uImZJkjV_kiXN0VrFNmGIA7swWH_C0JLmmrmLvsIV2oUaVfg/exec",
   storageKey: "ams_selected_company",
 };
 
