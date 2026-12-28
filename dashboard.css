@@ -833,6 +833,7 @@ body {
 }
 
 .badge-active,
+.badge-pending,
 .badge-inactive {
   display: inline-flex;
   padding: 3px 10px;
@@ -844,6 +845,11 @@ body {
 .badge-active {
   background-color: var(--color-success-soft);
   color: var(--color-success);
+}
+
+.badge-pending {
+  background-color: #FEF3C7;
+  color: #B45309;
 }
 
 .badge-inactive {
