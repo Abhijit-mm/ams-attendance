@@ -1,94 +1,66 @@
 /**
  * AMS - Attendance Management System
- * Company Configuration & Data Layer
- *
- * All company records live here instead of being hardcoded in HTML.
- * In Phase 2+, switch DATA_SOURCE to "sheets" and set APPS_SCRIPT_URL
- * to load live data from your Google Apps Script Web App endpoint.
+ * Company Configuration & Data Layer (Supabase Backend)
  */
 
 const AMS_CONFIG = {
   appName: "AMS",
   appFullName: "Attendance Management System",
-  dataSource: "sheets", // "local" | "sheets"
-    appsScriptUrl: "https://script.google.com/macros/s/AKfycbxQ_zggSmWYkS-kz9Qdb0uImZJkjV_kiXN0VrFNmGIA7swWH_C0JLmmrmLvsIV2oUaVfg/exec",
+  dataSource: "supabase", // "supabase" | "sheets" | "local"
+  supabaseUrl: "https://pjecxhtsrfzwunuwmpjm.supabase.co",
+  supabaseAnonKey: "sb_publishable_sGgLGdd38jLNPsUhbe7zeg_GF4tiiBy",
+  appsScriptUrl: "https://script.google.com/macros/s/AKfycbxQ_zggSmWYkS-kz9Qdb0uImZJkjV_kiXN0VrFNmGIA7swWH_C0JLmmrmLvsIV2oUaVfg/exec",
   storageKey: "ams_selected_company",
 };
 
-/**
- * Sample company data for Phase 1.
- * Mirrors the planned Google Sheets "Companies" sheet structure.
- */
 const DEFAULT_COMPANIES = [
-  {
-    id: "COMP001",
-    name: "Company 1",
-    location: "",
-    dailyWageRate: null,
-    status: "active",
-  },
-  {
-    id: "COMP002",
-    name: "Company 2",
-    location: "",
-    dailyWageRate: null,
-    status: "active",
-  },
-  {
-    id: "COMP003",
-    name: "Company 3",
-    location: "",
-    dailyWageRate: null,
-    status: "active",
-  },
-  {
-    id: "COMP004",
-    name: "Company 4",
-    location: "",
-    dailyWageRate: null,
-    status: "active",
-  },
-  {
-    id: "COMP005",
-    name: "Company 5",
-    location: "",
-    dailyWageRate: null,
-    status: "active",
-  },
-  {
-    id: "COMP006",
-    name: "Company 6",
-    location: "",
-    dailyWageRate: null,
-    status: "active",
-  },
+  { id: "COMP001", name: "LNGRP", location: "", dailyWageRate: 500, status: "active" },
+  { id: "COMP002", name: "Company 2", location: "", dailyWageRate: null, status: "active" },
+  { id: "COMP003", name: "Company 3", location: "", dailyWageRate: null, status: "active" },
+  { id: "COMP004", name: "Company 4", location: "", dailyWageRate: null, status: "active" },
+  { id: "COMP005", name: "Company 5", location: "", dailyWageRate: null, status: "active" },
+  { id: "COMP006", name: "Company 6", location: "", dailyWageRate: null, status: "active" },
 ];
 
-/**
- * Loads the list of companies from the configured source.
- * Falls back to local sample data if Google Sheets is not configured yet.
- *
- * @returns {Promise<Array<{id: string, name: string, location?: string, dailyWageRate?: number|null, status?: string}>>}
- */
-const COMPANIES_CACHE_KEY = "ams_cache_companies_v1";
+const COMPANIES_CACHE_KEY = "ams_cache_companies_v2";
 let companiesInFlight = null;
 
-async function fetchCompaniesFromSheets(effectiveUrl) {
+function mapCompanyRow(row) {
+  return {
+    id: row.id || "",
+    name: row.name || "",
+    location: row.location || "",
+    gpsLat: row.gps_lat ?? row.gpsLat ?? null,
+    gpsLng: row.gps_lng ?? row.gpsLng ?? null,
+    gpsRadius: row.gps_radius ?? row.gpsRadius ?? 200,
+    dailyWageRate: row.daily_wage_rate ?? row.dailyWageRate ?? null,
+    status: row.status || "active",
+  };
+}
+
+async function fetchCompaniesFromSupabase() {
   if (companiesInFlight) return companiesInFlight;
   companiesInFlight = (async () => {
     try {
-      const response = await fetch(`${effectiveUrl}?action=getCompanies`, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-      });
+      const response = await fetch(
+        `${AMS_CONFIG.supabaseUrl}/rest/v1/companies?select=*&order=id.asc`,
+        {
+          method: "GET",
+          headers: {
+            apikey: AMS_CONFIG.supabaseAnonKey,
+            Accept: "application/json",
+          },
+        }
+      );
       if (!response.ok) {
-        throw new Error(`Failed to fetch companies (${response.status})`);
+        throw new Error(`Supabase companies error (${response.status})`);
       }
-      const payload = await response.json();
-      if (Array.isArray(payload.companies) && payload.companies.length > 0) {
+      const rows = await response.json();
+      if (Array.isArray(rows) && rows.length > 0) {
+        const mapped = rows.map(mapCompanyRow);
         try {
           const prev = localStorage.getItem(COMPANIES_CACHE_KEY);
-          const next = JSON.stringify(payload.companies);
+          const next = JSON.stringify(mapped);
           localStorage.setItem(COMPANIES_CACHE_KEY, next);
           if (prev !== next) {
             window.dispatchEvent(new CustomEvent("ams:data-updated", { detail: { type: "companies" } }));
@@ -96,9 +68,9 @@ async function fetchCompaniesFromSheets(effectiveUrl) {
         } catch {
           // ignore storage errors
         }
-        return payload.companies;
+        return mapped;
       }
-      throw new Error("Unexpected response format from Google Sheets API");
+      throw new Error("No companies found in Supabase");
     } finally {
       companiesInFlight = null;
     }
@@ -107,17 +79,7 @@ async function fetchCompaniesFromSheets(effectiveUrl) {
 }
 
 async function loadCompanies() {
-  let effectiveSource = AMS_CONFIG.dataSource;
-  let effectiveUrl = AMS_CONFIG.appsScriptUrl;
-  try {
-    const saved = JSON.parse(localStorage.getItem("ams_runtime_settings_v1") || "{}");
-    if (saved.dataSource) effectiveSource = saved.dataSource;
-    if (saved.appsScriptUrl) effectiveUrl = saved.appsScriptUrl;
-  } catch {
-    // ignore storage errors
-  }
-
-  if (effectiveSource === "sheets" && effectiveUrl) {
+  if (AMS_CONFIG.dataSource === "supabase" && AMS_CONFIG.supabaseUrl && AMS_CONFIG.supabaseAnonKey) {
     let cached = null;
     try {
       const raw = localStorage.getItem(COMPANIES_CACHE_KEY);
@@ -128,14 +90,14 @@ async function loadCompanies() {
     }
 
     if (cached) {
-      fetchCompaniesFromSheets(effectiveUrl).catch((err) => {
-        console.warn("[AMS] Background company refresh failed:", err.message);
+      fetchCompaniesFromSupabase().catch((err) => {
+        console.warn("[AMS] Background Supabase company refresh failed:", err.message);
       });
       return cached;
     }
 
     try {
-      return await fetchCompaniesFromSheets(effectiveUrl);
+      return await fetchCompaniesFromSupabase();
     } catch (error) {
       console.warn("[AMS] Falling back to local company data:", error.message);
     }
@@ -144,22 +106,10 @@ async function loadCompanies() {
   return [...DEFAULT_COMPANIES];
 }
 
-/**
- * Finds a company record by its unique company ID.
- *
- * @param {Array} companies
- * @param {string} companyId
- * @returns {Object|null}
- */
 function findCompanyById(companies, companyId) {
   return companies.find((company) => company.id === companyId) || null;
 }
 
-/**
- * Saves the selected company object into sessionStorage.
- *
- * @param {Object} company
- */
 function saveSelectedCompany(company) {
   const payload = {
     id: company.id,
@@ -168,15 +118,9 @@ function saveSelectedCompany(company) {
     dailyWageRate: company.dailyWageRate ?? null,
     selectedAt: new Date().toISOString(),
   };
-
   sessionStorage.setItem(AMS_CONFIG.storageKey, JSON.stringify(payload));
 }
 
-/**
- * Reads the currently selected company from sessionStorage.
- *
- * @returns {Object|null}
- */
 function getSelectedCompany() {
   try {
     const raw = sessionStorage.getItem(AMS_CONFIG.storageKey);
@@ -191,14 +135,10 @@ function getSelectedCompany() {
   return null;
 }
 
-/**
- * Clears the stored company selection.
- */
 function clearSelectedCompany() {
   sessionStorage.removeItem(AMS_CONFIG.storageKey);
 }
 
-// Expose helpers cleanly on window for plain script usage across pages.
 window.AMS = {
   config: AMS_CONFIG,
   defaultCompanies: DEFAULT_COMPANIES,
