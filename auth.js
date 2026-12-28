@@ -38,36 +38,38 @@
     window.location.href = "index.html";
   }
 
-  function getAppsScriptUrl() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
-      if (saved.appsScriptUrl) return String(saved.appsScriptUrl).trim();
-    } catch {
-      // ignore storage errors
-    }
-    return String(window.AMS?.config?.appsScriptUrl || "").trim();
+  async function sha256Hex(text) {
+    const buf = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(String(text || ""))
+    );
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
   }
 
   async function verifyCredentials(username, password) {
-    const url = getAppsScriptUrl();
-    if (!url) {
-      throw new Error("Google Apps Script URL is not configured.");
-    }
-    const res = await fetch(url, {
+    const sbUrl = String(window.AMS?.config?.supabaseUrl || "https://pjecxhtsrfzwunuwmpjm.supabase.co").trim();
+    const sbKey = String(window.AMS?.config?.supabaseAnonKey || "sb_publishable_sGgLGdd38jLNPsUhbe7zeg_GF4tiiBy").trim();
+    const hash = await sha256Hex(password);
+
+    const res = await fetch(`${sbUrl}/rest/v1/rpc/admin_login`, {
       method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      headers: {
+        apikey: sbKey,
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({
-        action: "login",
-        username: String(username || "").trim(),
-        password: String(password || ""),
+        p_username: String(username || "").trim(),
+        p_password_hash: hash,
       }),
     });
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
     const data = await res.json();
-    if (!data.ok) {
-      return { ok: false, error: data.error || "Invalid username or password." };
+    if (!data || !data.ok) {
+      return { ok: false, error: (data && data.error) || "Invalid username or password." };
     }
     return { ok: true, user: data.user || { username }, token: data.token || "" };
   }
