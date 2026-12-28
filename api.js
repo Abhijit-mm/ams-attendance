@@ -167,13 +167,32 @@
     return created;
   }
 
-  async function toggleWorkerStatus(workerId, companyId) {
+  async function updateWorkerStatus(workerId, companyId, status) {
+    if (isSheetsActive()) {
+      const data = await apiPost({ action: "updateWorkerStatus", workerId, status });
+      if (!data.ok) throw new Error(data.error || "Failed to update worker status");
+      const cacheKey = `ams_cache_workers_v1_${companyId}`;
+      const cached = cacheGet(cacheKey);
+      if (cached) {
+        const next = cached.map((w) =>
+          w.workerId === workerId ? { ...w, status } : w
+        );
+        cacheSet(cacheKey, next);
+      }
+      return { workerId, companyId, status };
+    }
+
     const all = readJson(WORKERS_KEY, []);
     const target = all.find((w) => w.workerId === workerId && w.companyId === companyId);
     if (!target) return null;
-    target.status = target.status === "Active" ? "Inactive" : "Active";
+    target.status = status;
     writeJson(WORKERS_KEY, all);
     return target;
+  }
+
+  async function toggleWorkerStatus(workerId, companyId, currentStatus) {
+    const nextStatus = currentStatus === "Active" ? "Inactive" : "Active";
+    return updateWorkerStatus(workerId, companyId, nextStatus);
   }
 
   async function refreshAttendanceFromSheets(companyId, targetDate, cacheKey) {
@@ -280,17 +299,144 @@
     return created;
   }
 
+  const WAGE_RATES_KEY = "ams_local_wagerates_v1";
+  const PAYMENTS_KEY = "ams_local_payments_v1";
+
+  async function saveWageRate(rate) {
+    const clean = {
+      companyId: rate.companyId,
+      companyName: rate.companyName || "",
+      dailyWageRate: Number(rate.dailyWageRate) || 0,
+      halfDayRate:
+        rate.halfDayRate !== undefined && rate.halfDayRate !== ""
+          ? Number(rate.halfDayRate)
+          : Math.round((Number(rate.dailyWageRate) / 2) * 100) / 100,
+      effectiveFrom: rate.effectiveFrom || todayIso(),
+    };
+    if (isSheetsActive()) {
+      const data = await apiPost({ action: "saveWageRate", ...clean });
+      if (!data.ok) throw new Error(data.error || "Failed to save wage rate");
+      return data.rate;
+    }
+    const all = readJson(WAGE_RATES_KEY, []);
+    all.push(clean);
+    writeJson(WAGE_RATES_KEY, all);
+    return clean;
+  }
+
+  async function getPayments(companyId, month) {
+    const targetMonth = month || todayIso().slice(0, 7);
+    if (isSheetsActive()) {
+      const data = await apiGet({ action: "getPayments", companyId, month: targetMonth });
+      if (data.ok && Array.isArray(data.payments)) return data.payments;
+    }
+    return readJson(PAYMENTS_KEY, [])
+      .filter((p) => p.companyId === companyId && String(p.date || "").slice(0, 7) === targetMonth)
+      .reverse();
+  }
+
+  async function addPayment(payment) {
+    const clean = {
+      date: payment.date || todayIso(),
+      companyId: payment.companyId,
+      workerId: payment.workerId,
+      type: payment.type || "Advance",
+      amount: Number(payment.amount) || 0,
+      notes: String(payment.notes || "").trim(),
+    };
+    if (isSheetsActive()) {
+      const data = await apiPost({ action: "addPayment", payment: clean });
+      if (!data.ok) throw new Error(data.error || "Failed to record payment");
+      return data.payment;
+    }
+    const all = readJson(PAYMENTS_KEY, []);
+    const created = {
+      paymentId: "PAY" + String(all.length + 1).padStart(3, "0"),
+      ...clean,
+    };
+    all.push(created);
+    writeJson(PAYMENTS_KEY, all);
+    return created;
+  }
+
+  async function getPayroll(companyId, month) {
+    const targetMonth = month || todayIso().slice(0, 7);
+    if (isSheetsActive()) {
+      const data = await apiGet({ action: "getPayroll", companyId, month: targetMonth });
+      if (data.ok && data.payroll) return data.payroll;
+    }
+    const workers = readJson(WORKERS_KEY, []).filter((w) => w.companyId === companyId);
+    const rates = readJson(WAGE_RATES_KEY, []).filter((r) => r.companyId === companyId);
+    const latestRate = rates.length ? rates[rates.length - 1] : null;
+    const dailyRate = latestRate ? Number(latestRate.dailyWageRate) || 0 : 0;
+    const halfDayRate = latestRate ? Number(latestRate.halfDayRate) || dailyRate / 2 : 0;
+    const att = readJson(ATTENDANCE_KEY, []).filter(
+      (r) => r.companyId === companyId && String(r.date || "").slice(0, 7) === targetMonth
+    );
+    const pays = readJson(PAYMENTS_KEY, []).filter(
+      (p) => p.companyId === companyId && String(p.date || "").slice(0, 7) === targetMonth
+    );
+    const rows = workers.map((w) => {
+      const wAtt = att.filter((r) => r.workerId === w.workerId);
+      const presentDays = wAtt.filter((r) => r.status === "Present").length;
+      const halfDays = wAtt.filter((r) => r.status === "Half-Day").length;
+      const absentDays = wAtt.filter((r) => r.status === "Absent").length;
+      const grossSalary = Math.round((presentDays * dailyRate + halfDays * halfDayRate) * 100) / 100;
+      const totalPaid = pays
+        .filter((p) => p.workerId === w.workerId)
+        .reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      return {
+        month: targetMonth,
+        companyId,
+        workerId: w.workerId,
+        fullName: w.fullName,
+        status: w.status || "Active",
+        presentDays,
+        halfDays,
+        absentDays,
+        dailyWageRate: dailyRate,
+        halfDayRate,
+        grossSalary,
+        totalPaid,
+        outstandingBalance: Math.round((grossSalary - totalPaid) * 100) / 100,
+      };
+    });
+    return {
+      month: targetMonth,
+      companyId,
+      dailyWageRate: dailyRate,
+      halfDayRate,
+      effectiveFrom: latestRate?.effectiveFrom || "",
+      rows,
+    };
+  }
+
+  async function savePayroll(companyId, month) {
+    const targetMonth = month || todayIso().slice(0, 7);
+    if (isSheetsActive()) {
+      const data = await apiPost({ action: "savePayroll", companyId, month: targetMonth });
+      if (!data.ok) throw new Error(data.error || "Failed to save payroll");
+      return data.payroll;
+    }
+    return getPayroll(companyId, targetMonth);
+  }
+
   async function getSummary(companyId, date) {
     const [workers, records] = await Promise.all([
       getWorkers(companyId),
       getAttendance(companyId, date || todayIso()),
     ]);
+    // Deduplicate by workerId so multiple rows don't double-count
+    const byWorker = new Map();
+    records.forEach((r) => byWorker.set(r.workerId, r));
+    const unique = Array.from(byWorker.values());
     return {
       totalWorkers: workers.length,
-      activeWorkers: workers.filter((w) => w.status !== "Inactive").length,
-      presentToday: records.filter((r) => r.status === "Present").length,
-      halfDayToday: records.filter((r) => r.status === "Half-Day").length,
-      absentToday: records.filter((r) => r.status === "Absent").length,
+      activeWorkers: workers.filter((w) => (w.status || "Active") === "Active").length,
+      pendingWorkers: workers.filter((w) => w.status === "Pending").length,
+      presentToday: unique.filter((r) => r.status === "Present").length,
+      halfDayToday: unique.filter((r) => r.status === "Half-Day").length,
+      absentToday: unique.filter((r) => r.status === "Absent").length,
     };
   }
 
@@ -302,9 +448,15 @@
     nowTime,
     getWorkers,
     addWorker,
+    updateWorkerStatus,
     toggleWorkerStatus,
     getAttendance,
     saveAttendance,
+    saveWageRate,
+    getPayments,
+    addPayment,
+    getPayroll,
+    savePayroll,
     getSummary,
   };
 })();
