@@ -74,7 +74,9 @@
   function updateDataSourcePill() {
     const pill = document.getElementById("data-source-pill");
     if (!pill || !window.AMS_API) return;
-    if (window.AMS_API.isSheetsActive()) {
+    if (window.AMS_API.isSupabaseActive && window.AMS_API.isSupabaseActive()) {
+      pill.textContent = "Supabase Live";
+    } else if (window.AMS_API.isSheetsActive()) {
       pill.textContent = "Google Sheets Live";
     } else {
       pill.textContent = "Local Demo Mode";
