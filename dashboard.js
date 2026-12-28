@@ -137,10 +137,18 @@
       if (el) el.textContent = String(val);
     };
     set("kpi-total-workers", summary.totalWorkers);
-    set("kpi-active-workers", `${summary.activeWorkers} active`);
+    const pendingNote = summary.pendingWorkers ? ` • ${summary.pendingWorkers} pending` : "";
+    set("kpi-active-workers", `${summary.activeWorkers} active${pendingNote}`);
     set("kpi-present-today", summary.presentToday);
     set("kpi-halfday-today", summary.halfDayToday);
     set("kpi-absent-today", summary.absentToday);
+  }
+
+  function statusBadgeClass(status) {
+    const st = String(status || "Active").toLowerCase();
+    if (st === "pending") return "badge-pending";
+    if (st === "inactive" || st === "rejected") return "badge-inactive";
+    return "badge-active";
   }
 
   async function renderWorkersTable() {
@@ -149,38 +157,68 @@
     if (!tbody) return;
 
     const workers = await window.AMS_API.getWorkers(activeCompany.id);
+    populatePaymentWorkerDropdown(workers);
+
     if (workers.length === 0) {
       tbody.innerHTML =
         '<tr><td colspan="6" class="empty-cell">No workers added yet. Use the form above to add your first worker.</td></tr>';
       return;
     }
 
-    tbody.innerHTML = workers
-      .map(
-        (w) => `
+    // Show Pending workers at the top so admin notices them immediately
+    const sorted = [...workers].sort((a, b) => {
+      const aP = a.status === "Pending" ? 0 : 1;
+      const bP = b.status === "Pending" ? 0 : 1;
+      return aP - bP;
+    });
+
+    tbody.innerHTML = sorted
+      .map((w) => {
+        const st = w.status || "Active";
+        let actionsHtml = "";
+        if (st === "Pending") {
+          actionsHtml = `
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="success-btn" style="padding:5px 10px; font-size:0.8rem;" data-set-status="Active" data-worker-id="${escapeHtml(w.workerId)}">Approve</button>
+              <button type="button" class="outline-btn" style="padding:5px 10px; font-size:0.8rem; color:#dc2626; border-color:#fca5a5;" data-set-status="Rejected" data-worker-id="${escapeHtml(w.workerId)}">Reject</button>
+            </div>`;
+        } else {
+          const nextSt = st === "Active" ? "Inactive" : "Active";
+          const label = st === "Active" ? "Deactivate" : "Activate";
+          actionsHtml = `
+            <button type="button" class="outline-btn" data-set-status="${nextSt}" data-worker-id="${escapeHtml(w.workerId)}">
+              ${label}
+            </button>`;
+        }
+        return `
       <tr>
         <td><strong>${escapeHtml(w.workerId)}</strong></td>
         <td>${escapeHtml(w.fullName)}</td>
         <td>${escapeHtml(w.mobileNumber)}</td>
-        <td>${escapeHtml(w.joiningDate || "—")}</td>
-        <td><span class="${w.status === "Inactive" ? "badge-inactive" : "badge-active"}">${escapeHtml(w.status || "Active")}</span></td>
-        <td>
-          <button type="button" class="outline-btn" data-toggle-worker="${escapeHtml(w.workerId)}">
-            ${w.status === "Inactive" ? "Activate" : "Deactivate"}
-          </button>
-        </td>
-      </tr>`
-      )
+        <td>${escapeHtml(String(w.joiningDate || "—").slice(0, 10))}</td>
+        <td><span class="${statusBadgeClass(st)}">${escapeHtml(st)}</span></td>
+        <td>${actionsHtml}</td>
+      </tr>`;
+      })
       .join("");
 
-    tbody.querySelectorAll("[data-toggle-worker]").forEach((btn) => {
+    tbody.querySelectorAll("[data-set-status]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const id = btn.getAttribute("data-toggle-worker");
-        await window.AMS_API.toggleWorkerStatus(id, activeCompany.id);
-        await renderWorkersTable();
-        await renderAttendanceList();
-        await refreshDashboardKPIs();
-        showToast(`Updated status for ${id}`);
+        const id = btn.getAttribute("data-worker-id");
+        const nextStatus = btn.getAttribute("data-set-status");
+        btn.disabled = true;
+        try {
+          await window.AMS_API.updateWorkerStatus(id, activeCompany.id, nextStatus);
+          await Promise.all([
+            renderWorkersTable(),
+            renderAttendanceList(),
+            refreshDashboardKPIs(),
+          ]);
+          showToast(`Worker ${id} marked as ${nextStatus}`);
+        } catch (err) {
+          showToast(`Failed to update status: ${err.message}`, true);
+          btn.disabled = false;
+        }
       });
     });
   }
@@ -199,6 +237,17 @@
     });
   }
 
+  function formatGpsLink(gps) {
+    if (!gps) return "";
+    const clean = String(gps).replace(/\s+/g, "");
+    return `(<a href="https://maps.google.com/?q=${encodeURIComponent(clean)}" target="_blank" rel="noopener noreferrer" style="color:#1d4ed8; text-decoration:underline;">Map</a>)`;
+  }
+
+  function formatSelfieLink(url, label) {
+    if (!url) return "";
+    return ` <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" style="color:#047857; font-weight:600; text-decoration:underline;">[${label}]</a>`;
+  }
+
   async function renderAttendanceList() {
     if (!activeCompany || !window.AMS_API) return;
     const container = document.getElementById("attendance-list");
@@ -210,12 +259,12 @@
       window.AMS_API.getWorkers(activeCompany.id),
       window.AMS_API.getAttendance(activeCompany.id, selectedDate),
     ]);
-    const workers = allWorkers.filter((w) => w.status !== "Inactive");
+    const workers = allWorkers.filter((w) => (w.status || "Active") === "Active");
     const recMap = new Map(records.map((r) => [r.workerId, r]));
 
     if (workers.length === 0) {
       container.innerHTML =
-        '<div class="empty-state">Add active workers in the <strong>Workers</strong> tab first to start marking attendance.</div>';
+        '<div class="empty-state">Add or approve active workers in the <strong>Workers</strong> tab first to start marking attendance.</div>';
       return;
     }
 
@@ -239,10 +288,10 @@
           <div class="attendance-meta-row">
             <span>
               IN: <strong>${escapeHtml(rec.timeIn || "—")}</strong>
-              ${rec.gpsIn ? `(${escapeHtml(rec.gpsIn)})` : ""}
+              ${formatGpsLink(rec.gpsIn)}${formatSelfieLink(rec.selfieInUrl, "Selfie IN")}
               &nbsp;|&nbsp;
               OUT: <strong>${escapeHtml(rec.timeOut || "—")}</strong>
-              ${rec.gpsOut ? `(${escapeHtml(rec.gpsOut)})` : ""}
+              ${formatGpsLink(rec.gpsOut)}${formatSelfieLink(rec.selfieOutUrl, "Selfie OUT")}
             </span>
             <div class="punch-actions">
               <button type="button" class="punch-btn" data-punch="in" data-worker="${escapeHtml(w.workerId)}">Punch IN + GPS</button>
@@ -447,6 +496,231 @@
         showToast("Settings saved!");
       });
     }
+
+    // Salary & Payroll controls
+    const monthInput = document.getElementById("payroll-month-input");
+    if (monthInput && window.AMS_API) {
+      monthInput.value = window.AMS_API.todayIso().slice(0, 7);
+      monthInput.addEventListener("change", renderSalarySection);
+    }
+
+    const wageEffInput = document.getElementById("wage-effective-input");
+    if (wageEffInput && window.AMS_API) wageEffInput.value = window.AMS_API.todayIso();
+
+    const payDateInput = document.getElementById("payment-date-input");
+    if (payDateInput && window.AMS_API) payDateInput.value = window.AMS_API.todayIso();
+
+    const wageForm = document.getElementById("wage-rate-form");
+    if (wageForm) {
+      wageForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!activeCompany) return;
+        const daily = document.getElementById("wage-daily-input").value;
+        const half = document.getElementById("wage-halfday-input").value;
+        const eff = document.getElementById("wage-effective-input").value;
+        try {
+          await window.AMS_API.saveWageRate({
+            companyId: activeCompany.id,
+            companyName: activeCompany.name,
+            dailyWageRate: daily,
+            halfDayRate: half,
+            effectiveFrom: eff,
+          });
+          await renderSalarySection();
+          showToast(`Saved daily wage rate: ₹${daily}/day`);
+        } catch (err) {
+          showToast(`Failed to save wage rate: ${err.message}`, true);
+        }
+      });
+    }
+
+    const paymentForm = document.getElementById("add-payment-form");
+    if (paymentForm) {
+      paymentForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!activeCompany) return;
+        const workerId = document.getElementById("payment-worker-select").value;
+        const type = document.getElementById("payment-type-select").value;
+        const amount = document.getElementById("payment-amount-input").value;
+        const date = document.getElementById("payment-date-input").value;
+        const notes = document.getElementById("payment-notes-input").value;
+        try {
+          await window.AMS_API.addPayment({
+            companyId: activeCompany.id,
+            workerId,
+            type,
+            amount,
+            date,
+            notes,
+          });
+          paymentForm.reset();
+          if (payDateInput) payDateInput.value = window.AMS_API.todayIso();
+          await renderSalarySection();
+          showToast(`Recorded ${type} payment of ₹${amount} for ${workerId}`);
+        } catch (err) {
+          showToast(`Failed to record payment: ${err.message}`, true);
+        }
+      });
+    }
+
+    const savePayrollBtn = document.getElementById("payroll-save-btn");
+    if (savePayrollBtn) {
+      savePayrollBtn.addEventListener("click", async () => {
+        if (!activeCompany) return;
+        const month = (monthInput && monthInput.value) || window.AMS_API.todayIso().slice(0, 7);
+        savePayrollBtn.disabled = true;
+        try {
+          await window.AMS_API.savePayroll(activeCompany.id, month);
+          showToast(`Saved ${month} payroll snapshot to Google Sheet!`);
+        } catch (err) {
+          showToast(`Failed to save payroll: ${err.message}`, true);
+        } finally {
+          savePayrollBtn.disabled = false;
+        }
+      });
+    }
+
+    const exportPayrollBtn = document.getElementById("payroll-export-btn");
+    if (exportPayrollBtn) {
+      exportPayrollBtn.addEventListener("click", exportPayrollCsv);
+    }
+  }
+
+  let latestPayroll = null;
+
+  function populatePaymentWorkerDropdown(workers) {
+    const sel = document.getElementById("payment-worker-select");
+    if (!sel) return;
+    const prev = sel.value;
+    if (!workers || workers.length === 0) {
+      sel.innerHTML = '<option value="">No workers available</option>';
+      return;
+    }
+    sel.innerHTML = workers
+      .map(
+        (w) =>
+          `<option value="${escapeHtml(w.workerId)}">${escapeHtml(w.fullName)} (${escapeHtml(w.workerId)})</option>`
+      )
+      .join("");
+    if (prev && workers.some((w) => w.workerId === prev)) {
+      sel.value = prev;
+    }
+  }
+
+  function formatRupees(val) {
+    const num = Number(val) || 0;
+    return `₹${num.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  }
+
+  async function renderSalarySection() {
+    if (!activeCompany || !window.AMS_API) return;
+    const monthInput = document.getElementById("payroll-month-input");
+    const month = (monthInput && monthInput.value) || window.AMS_API.todayIso().slice(0, 7);
+
+    const payrollBody = document.getElementById("payroll-table-body");
+    const paymentsBody = document.getElementById("payments-table-body");
+    if (!payrollBody || !paymentsBody) return;
+
+    try {
+      const [payroll, payments] = await Promise.all([
+        window.AMS_API.getPayroll(activeCompany.id, month),
+        window.AMS_API.getPayments(activeCompany.id, month),
+      ]);
+      latestPayroll = payroll;
+
+      const dailyInput = document.getElementById("wage-daily-input");
+      const halfInput = document.getElementById("wage-halfday-input");
+      if (dailyInput && payroll.dailyWageRate > 0) dailyInput.value = payroll.dailyWageRate;
+      if (halfInput && payroll.halfDayRate > 0) halfInput.value = payroll.halfDayRate;
+
+      const rows = payroll.rows || [];
+      if (rows.length === 0) {
+        payrollBody.innerHTML =
+          '<tr><td colspan="7" class="empty-cell">No workers found for this company.</td></tr>';
+      } else {
+        payrollBody.innerHTML = rows
+          .map(
+            (r) => `
+          <tr>
+            <td><strong>${escapeHtml(r.fullName || r.workerId)}</strong><br/><span style="font-size:0.75rem;color:#64748b;">${escapeHtml(r.workerId)}</span></td>
+            <td>${r.presentDays}</td>
+            <td>${r.halfDays}</td>
+            <td>${r.absentDays}</td>
+            <td><strong>${formatRupees(r.grossSalary)}</strong></td>
+            <td>${formatRupees(r.totalPaid)}</td>
+            <td style="font-weight:700; color:${r.outstandingBalance > 0 ? "#b45309" : "#15803d"};">${formatRupees(r.outstandingBalance)}</td>
+          </tr>`
+          )
+          .join("");
+      }
+
+      const workerNames = new Map(rows.map((r) => [r.workerId, r.fullName]));
+      if (payments.length === 0) {
+        paymentsBody.innerHTML =
+          '<tr><td colspan="6" class="empty-cell">No payments recorded for this month.</td></tr>';
+      } else {
+        paymentsBody.innerHTML = payments
+          .map(
+            (p) => `
+          <tr>
+            <td><strong>${escapeHtml(p.paymentId)}</strong></td>
+            <td>${escapeHtml(String(p.date || "").slice(0, 10))}</td>
+            <td>${escapeHtml(workerNames.get(p.workerId) || p.workerId)}</td>
+            <td><span class="badge-active">${escapeHtml(p.type || "Advance")}</span></td>
+            <td><strong>${formatRupees(p.amount)}</strong></td>
+            <td>${escapeHtml(p.notes || "—")}</td>
+          </tr>`
+          )
+          .join("");
+      }
+    } catch (err) {
+      payrollBody.innerHTML = `<tr><td colspan="7" class="empty-cell">Could not load payroll (${escapeHtml(err.message)}). Make sure Apps Script is updated.</td></tr>`;
+    }
+  }
+
+  function exportPayrollCsv() {
+    if (!latestPayroll || !latestPayroll.rows || latestPayroll.rows.length === 0) {
+      showToast("No payroll data to export.", true);
+      return;
+    }
+    const headers = [
+      "Month",
+      "Company ID",
+      "Worker ID",
+      "Worker Name",
+      "Present Days",
+      "Half Days",
+      "Absent Days",
+      "Daily Wage",
+      "Gross Salary",
+      "Total Paid",
+      "Balance Due",
+    ];
+    const lines = [headers.join(",")];
+    latestPayroll.rows.forEach((r) => {
+      const vals = [
+        r.month,
+        r.companyId,
+        r.workerId,
+        `"${String(r.fullName || "").replace(/"/g, '""')}"`,
+        r.presentDays,
+        r.halfDays,
+        r.absentDays,
+        r.dailyWageRate,
+        r.grossSalary,
+        r.totalPaid,
+        r.outstandingBalance,
+      ];
+      lines.push(vals.join(","));
+    });
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `AMS_Payroll_${latestPayroll.companyId}_${latestPayroll.month}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${a.download}`);
   }
 
   async function initDashboard() {
@@ -473,6 +747,7 @@
         renderWorkersTable(),
         renderAttendanceList(),
         refreshDashboardKPIs(),
+        renderSalarySection(),
       ]);
 
       window.addEventListener("ams:data-updated", (e) => {
