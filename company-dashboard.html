@@ -288,21 +288,117 @@
           </div>
         </section>
 
-        <!-- Salary Placeholder -->
+        <!-- Salary & Payroll Panel -->
         <section class="module-panel" id="panel-salary" data-panel="salary" hidden>
           <div class="panel-header">
-            <h3>Salary &amp; Payments</h3>
-            <span class="phase-tag">Phase 3</span>
+            <h3>Salary &amp; Payroll</h3>
+            <div class="header-controls" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <label for="payroll-month-input" class="sr-only">Payroll Month</label>
+              <input type="month" id="payroll-month-input" class="date-input" />
+              <button type="button" class="outline-btn" id="payroll-save-btn">Save to Sheet</button>
+              <button type="button" class="primary-btn" id="payroll-export-btn">Export CSV</button>
+            </div>
           </div>
           <p class="panel-description">
-            Wage calculation and payment tracking for <strong data-bind="company-name">this company</strong>. Connected to <code>WageRates</code>, <code>Payments</code>, and <code>Payroll</code> tabs in your <strong>AMS Database</strong> Google Sheet.
+            Configure daily wage rates, record worker advances/payments, and calculate monthly salary for <strong data-bind="company-name">this company</strong>.
           </p>
-          <ul class="feature-list">
-            <li>Company-specific daily wage rate configuration</li>
-            <li>Present day, half-day, and absent calculations</li>
-            <li>Monthly salary calculation per worker</li>
-            <li>Advances, partial payments, final salary, and outstanding balance</li>
-          </ul>
+
+          <!-- Wage Rate Configuration -->
+          <div class="setup-box" style="margin-bottom:18px;">
+            <h4 style="margin:0 0 10px;">Company Daily Wage Rate</h4>
+            <form id="wage-rate-form" class="inline-form" style="margin-bottom:0;">
+              <div class="form-group">
+                <label for="wage-daily-input">Daily Wage (₹) *</label>
+                <input type="number" id="wage-daily-input" min="1" step="1" placeholder="e.g., 500" required />
+              </div>
+              <div class="form-group">
+                <label for="wage-halfday-input">Half-Day Rate (₹)</label>
+                <input type="number" id="wage-halfday-input" min="0" step="1" placeholder="Auto (50%)" />
+              </div>
+              <div class="form-group">
+                <label for="wage-effective-input">Effective From</label>
+                <input type="date" id="wage-effective-input" />
+              </div>
+              <div class="form-group form-actions">
+                <button type="submit" class="primary-btn" id="save-wage-btn">Save Rate</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Monthly Payroll Summary Table -->
+          <h4 style="margin:0 0 10px;">Monthly Payroll Summary</h4>
+          <div class="table-wrap" style="margin-bottom:22px;">
+            <table class="data-table" aria-label="Monthly payroll summary">
+              <thead>
+                <tr>
+                  <th>Worker</th>
+                  <th>Present</th>
+                  <th>Half-Day</th>
+                  <th>Absent</th>
+                  <th>Gross Salary</th>
+                  <th>Total Paid</th>
+                  <th>Balance Due</th>
+                </tr>
+              </thead>
+              <tbody id="payroll-table-body">
+                <tr><td colspan="7" class="empty-cell">Select a month to calculate payroll.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Record Payment / Advance -->
+          <div class="setup-box" style="margin-bottom:18px;">
+            <h4 style="margin:0 0 10px;">Record Advance / Salary Payment</h4>
+            <form id="add-payment-form" class="inline-form" style="margin-bottom:0;">
+              <div class="form-group">
+                <label for="payment-worker-select">Worker *</label>
+                <select id="payment-worker-select" required></select>
+              </div>
+              <div class="form-group">
+                <label for="payment-type-select">Type *</label>
+                <select id="payment-type-select">
+                  <option value="Advance">Advance</option>
+                  <option value="Salary">Salary</option>
+                  <option value="Bonus">Bonus</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="payment-amount-input">Amount (₹) *</label>
+                <input type="number" id="payment-amount-input" min="1" step="1" placeholder="e.g., 1000" required />
+              </div>
+              <div class="form-group">
+                <label for="payment-date-input">Date</label>
+                <input type="date" id="payment-date-input" />
+              </div>
+              <div class="form-group">
+                <label for="payment-notes-input">Notes</label>
+                <input type="text" id="payment-notes-input" placeholder="Optional remark" />
+              </div>
+              <div class="form-group form-actions">
+                <button type="submit" class="success-btn" id="add-payment-btn">+ Record Payment</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Payments History Table -->
+          <h4 style="margin:0 0 10px;">Payments This Month</h4>
+          <div class="table-wrap">
+            <table class="data-table" aria-label="Payments history">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Date</th>
+                  <th>Worker</th>
+                  <th>Type</th>
+                  <th>Amount</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody id="payments-table-body">
+                <tr><td colspan="6" class="empty-cell">No payments recorded for this month.</td></tr>
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <!-- Reports Placeholder -->
