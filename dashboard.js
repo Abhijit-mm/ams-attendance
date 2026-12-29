@@ -195,7 +195,7 @@
         return `
       <tr>
         <td><strong>${escapeHtml(w.workerId)}</strong></td>
-        <td>${escapeHtml(w.fullName)}</td>
+        <td>${escapeHtml(w.fullName)}${w.photoUrl ? ` <a href="${escapeHtml(w.photoUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:0.76rem; color:#047857; font-weight:600; text-decoration:underline;">[Face Photo]</a>` : ""}</td>
         <td>${escapeHtml(w.mobileNumber)}</td>
         <td>${escapeHtml(String(w.joiningDate || "—").slice(0, 10))}</td>
         <td><span class="${statusBadgeClass(st)}">${escapeHtml(st)}</span></td>
